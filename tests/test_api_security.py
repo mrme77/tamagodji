@@ -49,7 +49,7 @@ def request(
 
 @pytest.mark.parametrize("token", [None, "", "   "])
 def test_missing_configuration_disables_writes_but_keeps_reads(token: str | None) -> None:
-    """A tunnel to localhost cannot turn an unconfigured API into public writes."""
+    """An unconfigured local API rejects write requests."""
 
     with running_api(token) as (api, events):
         assert request(api)[0] == 503

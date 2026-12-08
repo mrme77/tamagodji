@@ -108,8 +108,8 @@ sudo apt install espeak-ng
 ```
 
 The micro:bit message format is documented in
-[`docs/microbit-protocol.md`](docs/microbit-protocol.md). The local API and its
-website/tunnel guidance are documented below.
+[`docs/microbit-protocol.md`](docs/microbit-protocol.md). The local API is
+documented below.
 
 In hardware mode, the Pi speaks `Good morning, fellas! I am awake!` and `Good
 night, fellas! I am going to sleep!` through the configured audio output. Voice
@@ -120,7 +120,7 @@ USB microphone input is optional. The boot service currently disables it so a
 problematic microphone cannot stop the pet, display, or voice greetings. Re-enable
 it later with `TAMAGODJI_MICROPHONE_ENABLED=1` after testing the USB audio device.
 
-## Local API and website display
+## Local API
 
 Hardware mode starts a small JSON API on `127.0.0.1:8080`. It runs inside the
 same process as the pet. Only the hardware loop advances and persists state;
@@ -135,8 +135,8 @@ curl http://127.0.0.1:8080/api/pet
 ```
 
 The state response includes the pet meters, mood, CPU temperature, aggregate
-website interaction counts, and the text frame currently suitable for the OLED.
-The OLED frame includes the Pi's current time in 24-hour format. Website actions use:
+interaction counts, and the text frame currently suitable for the OLED.
+The OLED frame includes the Pi's current time in 24-hour format. Local actions use:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/interactions \
@@ -145,22 +145,16 @@ curl -X POST http://127.0.0.1:8080/api/interactions \
   -d '{"action":"feed"}'
 ```
 
-The accepted actions are `feed` and `play`. Website actions are stored only as
-anonymous aggregate counters (`feed`, `play`, and `total`). Sleeping actions are
-rejected with HTTP 409; an action queued just before sleep is ignored and not
-counted. These counters do not store visitor identities or message contents.
-Hosting, tunnel, and model providers have their own logging/data policies; this
-is not a claim that the complete website is automatically GDPR compliant.
-The API initially binds only to the
-Pi itself. For a public website, put it behind a Cloudflare Tunnel and set a
-long random `TAMAGODJI_API_TOKEN` in the Pi's private `.env` file. All write
-requests, including localhost tests, must send `Authorization: Bearer <token>`.
-If the token is missing or blank, writes are disabled (HTTP 503), while the
-display and health endpoints remain available. A wrong/missing bearer header
-returns HTTP 401. Use a randomly generated token of at least 32 bytes. Keep the
-website origin in `TAMAGODJI_CORS_ORIGIN`, for example
-`https://pasqualesalomone.com`. Do not put the token in public browser code; a
-public website should normally call a small server-side proxy for write actions.
+The accepted actions are `feed` and `play`. Interaction counts are stored as
+anonymous aggregates. Sleeping actions are rejected with HTTP 409; an action
+queued just before sleep is ignored and not counted.
+
+The API is for local use on the Pi and listens on loopback. Do not expose it to
+the Internet. Set a long random `TAMAGODJI_API_TOKEN` in the Pi's private
+`.env` file. All write requests must send `Authorization: Bearer <token>`.
+If the token is missing or blank, writes are disabled (HTTP 503); the display
+and health endpoints remain available. A wrong or missing token returns HTTP 401.
+Use a randomly generated token of at least 32 bytes.
 
 The examples assume the token is already in your terminal environment; systemd's
 environment is not automatically inherited by an SSH shell. Never paste the
@@ -170,19 +164,15 @@ The Pi enforces a global five-second action cooldown, a one-minute chat cooldown
 one concurrent model call, and a bounded 16-command queue. Excess requests return
 429 (cooldown) or 503 (busy), with `Retry-After`. Reads allow a burst of 20, then
 10 per second across all visitors. These limits do not identify visitors and
-reset on service restart. The website should show the returned error and avoid
-automatic retries for commands. `202 accepted` means queued, not yet applied.
+reset on service restart. Clients should handle errors and avoid automatic
+retries for commands. `202 accepted` means queued, not yet applied.
 Audio runs on one worker with two waiting announcements; excess announcements
 are skipped with a warning, without dropping the underlying pet action.
 
 See [the security review and deployment checklist](docs/security-review.md) for
 the trust boundaries, remaining risks, and safe rollout instructions.
 
-When the Pi is powered off, both this API and the Cloudflare Tunnel origin are
-offline. The installed `cloudflared` service starts again at boot when the Pi is
-powered on. Cloudflare Tunnel uses outbound connections, so the Pi does not need
-an inbound router port opened; the website still needs the API token configured
-in its server-side proxy before public write actions are enabled.
+When the Pi is powered off, its local API is unavailable.
 
 ## OpenRouter LLM brain
 
@@ -193,7 +183,7 @@ The Pi sends the current state and a user message to the OpenRouter chat
 completions endpoint. The expected result is a short reply plus one optional
 validated action: `FEED`, `PLAY`, or `NONE`.
 
-Configure it only on the Pi, never in website JavaScript or Git:
+Configure it only on the Pi, never in Git:
 
 ```bash
 cp -n .env.example .env
@@ -218,9 +208,7 @@ curl -X POST http://127.0.0.1:8080/api/chat \
 Both the bearer token and an OpenRouter key are required for chat. Set a spending
 limit on the provider key as well: request throttling is not a monetary budget.
 The API implementation uses OpenRouter's OpenAI-compatible
-`/api/v1/chat/completions` endpoint. For a website, the safest first version is
-read-only polling of `/api/pet` every 2–5 seconds; add authenticated actions
-through a server-side website route after the display is working.
+`/api/v1/chat/completions` endpoint, so chat requires an Internet connection.
 
 ## Flash the micro:bits
 

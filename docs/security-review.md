@@ -9,20 +9,15 @@ No live commands, paid model calls, or production configuration changes were mad
 
 Reviewed the Python API, event loop, persistence, hardware adapters, model client,
 service configuration, firmware protocol, tests, and deployment instructions.
-Also inspected the website's `/api/tamagodji` proxy for compatibility, without
-editing that separate repository or auditing its other features.
-
-Visitors call the website proxy; the proxy attaches the shared bearer token and
-calls the Pi through Cloudflare Tunnel. The token authenticates the proxy, not
-individual visitors. The Pi therefore enforces its own global limits, independent
-of browser UI restrictions or client-supplied IP/forwarding headers.
+The Pi API is intended for local use and listens on loopback. Write requests
+require a bearer token. The Pi enforces global request limits for its local API.
 
 ## Findings addressed
 
 | Priority | Finding | Change |
 | --- | --- | --- |
-| High | Missing token silently enabled commands, including through a localhost tunnel | Fail-closed writes; constant-time credential comparison |
-| High | Anonymous proxy actions could fill an unlimited command queue and monopolize the loop | Shared action cooldown, finite queue, nonblocking admission, four-command loop budget |
+| High | Missing token silently enabled local API commands | Fail-closed writes; constant-time credential comparison |
+| High | Repeated actions could fill an unlimited command queue and monopolize the loop | Shared action cooldown, finite queue, nonblocking admission, four-command loop budget |
 | High | Unlimited HTTP worker allocation and waiting on incomplete bodies | Eight connection slots, five-second socket inactivity timeout, bounded bodies and explicit framing checks |
 | Medium | Public reads advanced the simulation and wrote SQLite | Read-only snapshots with cached temperature; loop owns persistence |
 | Medium | Speech held the state lock and paused hardware polling | Separate bounded audio worker; no speech inside the state lock |
@@ -41,23 +36,18 @@ drop-in: remove that blank assignment or set the intended token privately.
 
 ## Deliberate limits and remaining work
 
-- Keep port 8080 on loopback, with Cloudflare terminating HTTPS. Do not expose
+- Keep port 8080 on loopback. Do not expose
   the HTTP listener directly to the Internet or open a router port. The custom
   bounded listener still builds on `http.server`, which Python
   [does not recommend as a general production server](https://docs.python.org/3/library/http.server.html).
   A maintained production HTTP stack is a follow-up before scaling this service.
 - Socket timeouts are inactivity limits, not total request deadlines. A client
-  sending data slowly can occupy a finite slot; edge rate/connection protections
-  are still needed. Local bounds protect memory, not universal availability.
+  sending data slowly can occupy a finite slot. Local bounds protect memory,
+  not universal availability.
 - Global cooldowns are intentionally simple and store no visitor identifiers.
-  A persistent bot could still consume the shared allowance. Add edge abuse
-  controls to the website and tunnel; the website's Vercel invocation costs are
-  not protected by the Pi's rate limit. The proxy currently forwards statuses
-  and JSON errors but not the upstream `Retry-After` header.
-- The token must stay server-side and must match between Vercel and the Pi.
-  CORS is not authentication. Public reads intentionally reveal the pet's room
-  light/sleep state and Pi temperature. Provider access logs are separate from
-  aggregate-only counters; this review does not establish GDPR compliance.
+  Local clients share the same request allowance.
+- Keep the API token private. CORS is not authentication. API reads reveal the
+  pet's room light and sleep state and Pi temperature.
 - Set an OpenRouter key spending limit before enabling chat. Rate limits are
   in-memory and reset on restart; they do not constitute durable cost quotas.
   Model messages and state are sent to the provider. No inference was tested
@@ -99,24 +89,24 @@ run remotely because this branch has not been pushed. A limited common-pattern
 scan of tracked non-test files found no private-key blocks, OpenRouter key
 strings, or GitHub personal tokens; that is not an exhaustive secret-history audit.
 
-## Deployment checklist — after PR review and merge
+## Deployment checklist after PR review and merge
 
 1. Preserve the current commit ID and back up `.data/pet.db` consistently (stop
    the service while copying, or use SQLite's backup facility). Preserve `.env`
    and service overrides privately. Never commit them or paste their contents.
-2. Check that the Pi has a nonempty, strong API token and Vercel has the same
-   token. Remove blank serial overrides from `.env`; don't replace that file
+2. Check that the Pi has a nonempty, strong API token for local commands.
+   Remove blank serial overrides from `.env`; do not replace that file
    with the new example. A missing token now intentionally disables commands.
 3. Pull the reviewed main branch and install the revised service file. Reload
    systemd and restart Tamagodji. No new application dependencies are required.
-4. Confirm the service stays active, then check `/api/health` locally and through
-   the tunnel. Check real `/api/pet` values, both micro:bits, OLED, and voice.
+4. Confirm the service stays active, then check `/api/health` locally. Check
+   real `/api/pet` values, both micro:bits, OLED, and voice.
    Pay particular attention to audio and USB permissions after service hardening.
-5. While awake, send one website Feed action: expect acceptance and one count
+5. While awake, send one local Feed action: expect acceptance and one count
    increment after the next loop. Immediately repeat: expect 429, without a
    second change. Wait at least five seconds before a different action. While
    asleep, expect 409 and unchanged counters.
-6. Confirm an unauthenticated POST is rejected, and that the site handles busy,
+6. Confirm an unauthenticated POST is rejected, and that the client handles busy,
    cooldown, sleeping, and offline responses without automatic command retries.
    Do not load-test the live Pi. Restart once and verify the pet state survives.
 7. If the smoke test fails, stop the service and restore the recorded code and
