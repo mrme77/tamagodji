@@ -139,7 +139,7 @@ def main() -> None:
     parser.add_argument(
         "--cors-origin",
         default=os.getenv("TAMAGODJI_CORS_ORIGIN", "*"),
-        help="Allowed browser origin, such as https://pasqualesalomone.com",
+        help="Allowed browser origin, such as http://localhost:3000",
     )
     parser.add_argument(
         "--microphone",
